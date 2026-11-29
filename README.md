@@ -16,25 +16,50 @@ O modelo lê o pedido. A política decide o acesso. O código garante que ele ac
 
 ## Arquitetura
 
-```
-POST /pedidos ─► ServicoPedidos ─► Runner ADK (App resumível, sessões em SQLite)
-                                       │
-START ─► carregar_diretorio ─► interpretar_pedido (LlmAgent) ─► conferir_pedido
-                                     ▲                               │
-                                     └──────── perguntar_rh ◄── "incompleto"
-                                                                     │
-           ┌──────────────────────────────── "admissao" ─────────────┤
-           ▼                                                         │
-   calcular_acessos                                           "desligamento"
-           │                                                         │
-   ┌───────┼────────┬─────────┬──────────────┐          ┌──────┬─────┼────┬──────┐
-prov_email prov_github prov_chat prov_nuvem aprovar_sensiveis   rev_email rev_github rev_chat rev_nuvem
-   └───────┴────────┴─────────┴──────────────┘          └──────┴──────────┴──────┘
-                 juntar_admissao (JoinNode)                 juntar_desligamento (JoinNode)
-                           └──────────────► concluir ◄──────────────┘
+Caminho de um pedido, da API até o grafo:
+
+```mermaid
+flowchart LR
+    rh([RH / gestor]) -->|"POST /pedidos<br/>POST /pedidos/{id}/respostas"| api[api.py<br/>FastAPI]
+    api --> servico[ServicoPedidos<br/>servico.py]
+    servico --> runner[Runner ADK<br/>App resumível]
+    runner <--> sessoes[(SqliteSessionService<br/>var/esteira.db)]
+    runner --> grafo[[Workflow<br/>criar_workflow]]
+    grafo -.->|agente| gemini([Gemini])
+    grafo -.->|MCP| diretorio([nimbus-diretorio<br/>:8765/mcp])
+    grafo -.->|HTTP| sistemas([nimbus-sistemas<br/>:8100])
+    grafo -.->|trilha| trilha[(var/trilha.db)]
 ```
 
-O grafo é montado em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)). Cada pedido é uma sessão do ADK, e o `pedido_id` é o id da sessão.
+O grafo do workflow:
+
+```mermaid
+flowchart TD
+    start((START)) --> carregar[carregar_diretorio]
+    carregar --> interpretar[/interpretar_pedido<br/>LlmAgent/]
+    interpretar --> conferir{conferir_pedido}
+    conferir -->|incompleto| perguntar>perguntar_rh<br/>RequestInput]
+    perguntar -->|resposta do RH| interpretar
+    conferir -->|admissao| calcular[calcular_acessos]
+    conferir -->|desligamento| rev_email & rev_github & rev_chat & rev_nuvem
+
+    calcular --> prov_email & prov_github & prov_chat & prov_nuvem & aprovar>aprovar_sensiveis<br/>RequestInput]
+    prov_email & prov_github & prov_chat & prov_nuvem & aprovar --> juntar_admissao[[juntar_admissao<br/>JoinNode]]
+    rev_email & rev_github & rev_chat & rev_nuvem --> juntar_desligamento[[juntar_desligamento<br/>JoinNode]]
+    juntar_admissao --> concluir((concluir))
+    juntar_desligamento --> concluir
+
+    classDef modelo fill:#efe3ff,stroke:#8e75b2
+    classDef pausa fill:#fff4d6,stroke:#d4a017
+    classDef juncao fill:#e3f2fd,stroke:#4285f4
+    class interpretar modelo
+    class perguntar,aprovar pausa
+    class juntar_admissao,juntar_desligamento juncao
+```
+
+Lilás é o único nó com modelo, amarelo são os nós que pausam esperando uma pessoa (`RequestInput`) e azul são as junções. Os ramos que saem de `calcular_acessos` e de `conferir_pedido --desligamento` rodam em paralelo.
+
+O grafo é montado em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)), que só liga os nós e define a retentativa. Os nós de código são métodos de `NosDaEsteira` ([esteira/nos.py](esteira/nos.py)). Cada pedido é uma sessão do ADK, e o `pedido_id` é o id da sessão.
 
 | Nó | Tipo | O que faz e por quê |
 |---|---|---|
@@ -62,7 +87,7 @@ Nenhum arquivo de `esteira/`, `tests/` ou `scripts/` importa `nimbus/`.
 
 ### Limitações do ADK e como foram contornadas
 
-- **Retentativa e exceções**: `RetryConfig.model_copy(update={"exceptions": [...]})` passa por fora do validador que converte classes em nomes, e a retentativa deixa de reconhecer a exceção. A config é construída de novo (`no_de_sistema` em [esteira/workflow.py](esteira/workflow.py)).
+- **Retentativa e exceções**: `RetryConfig.model_copy(update={"exceptions": [...]})` passa por fora do validador que converte classes em nomes, e a retentativa deixa de reconhecer a exceção. A config é construída de novo (`_retry_de_sistema` em [esteira/workflow.py](esteira/workflow.py)).
 - **Contagem de tentativas**: o ADK avisa que a contagem não persiste entre retomadas. Não afeta o desafio, porque o reinício só acontece na espera humana e cada escrita é idempotente.
 - **Saída do agente fora do plugin**: a saída de um agente não chega ao plugin como saída de nó. O pedido extraído e o estruturado são gravados na trilha pelo nó `conferir_pedido`. O plugin fica com perguntas, aprovações e respostas: `on_event_callback` vê o `adk_request_input`, e `on_user_message_callback` vê a `function_response` da retomada.
 - **Respostas repetidas no laço**: ao retomar, as iterações anteriores do laço de perguntas são reproduzidas a partir dos eventos. As respostas ficam numa lista no estado, e o texto é remontado a partir dela, sem concatenar a cada execução.
@@ -73,15 +98,15 @@ Nenhum arquivo de `esteira/`, `tests/` ou `scripts/` importa `nimbus/`.
 ### 1. Quem decide acesso é a política
 
 - `calcular_plano` em [esteira/politica.py](esteira/politica.py) soma `todos`, o bloco do time e o bloco do nível, tira repetidos e separa os sensíveis. Time ou nível fora da política levanta `ValueError`, e o código nunca inventa acesso.
-- O nó `calcular_acessos` ([esteira/workflow.py](esteira/workflow.py)) chama essa função com o time e o nível **já conferidos no diretório**.
+- O nó `calcular_acessos` ([esteira/nos.py](esteira/nos.py)) chama essa função com o time e o nível **já conferidos no diretório**.
 - O modelo nunca vê nem devolve lista de acessos. O `output_schema` do agente (`PedidoExtraido` em [esteira/dominio.py](esteira/dominio.py)) não tem campo de acesso, e o time que o modelo cita só vale depois de `consultar_time` achá-lo (`_conferir_admissao` em [esteira/conferencia.py](esteira/conferencia.py)).
 - O e-mail (regra 3) sai de `gerar_email` em [esteira/dominio.py](esteira/dominio.py).
 - Testes: [tests/test_politica.py](tests/test_politica.py), [tests/test_dominio.py](tests/test_dominio.py), [tests/test_conferencia.py](tests/test_conferencia.py).
 
 ### 2. Nada sensível sem o gestor
 
-- `aprovar_sensiveis` e `_pedir_aprovacao` ([esteira/workflow.py](esteira/workflow.py)) emitem um `RequestInput` com o gestor do time (vindo do MCP) e a lista de sensíveis. O nó é `rerun_on_resume=True`: na volta, lê `ctx.resume_inputs[pendencia_id]`, grava a decisão e só então concede.
-- A decisão é gravada antes das escritas. Se uma escrita falhar e o nó for repetido, ele não pede a aprovação de novo.
+- `aprovar_sensiveis` e `_pedir_aprovacao` ([esteira/nos.py](esteira/nos.py)) emitem um `RequestInput` com o gestor do time (vindo do MCP) e a lista de sensíveis. O nó é `rerun_on_resume=True`: na volta, lê a decisão em `ctx.resume_inputs[pendencia_id]` (`_resposta_da_pendencia`) e só então concede.
+- Se uma escrita falhar depois da aprovação, o ADK repete o nó com os mesmos `resume_inputs`, e ele não pede a aprovação de novo (`test_falha_transitoria_depois_da_aprovacao_conclui_sem_pedir_de_novo_nem_duplicar`).
 - O nó pausa só o próprio ramo. Os quatro `prov_*` terminam antes de a API devolver `aguardando_resposta`, então os acessos não sensíveis já existem.
 - A pendência sobrevive ao reinício. As sessões ficam no `SqliteSessionService` (`montar_servico` em [esteira/api.py](esteira/api.py)) e o `App` é resumível (`ServicoPedidos.__init__` em [esteira/servico.py](esteira/servico.py)). A resposta vira uma `function_response` com o id da pendência (`mensagem_de_resposta` em [esteira/workflow.py](esteira/workflow.py)), e o `Runner` retoma do ponto exato.
 - Resposta para pendência que não está aberta, inclusive repetida depois da conclusão, recebe `409` sem rodar nada (`ServicoPedidos.responder`). Resposta no formato errado recebe `422` e a pendência continua aberta (`_validar`).
@@ -98,14 +123,14 @@ Nenhum arquivo de `esteira/`, `tests/` ou `scripts/` importa `nimbus/`.
 | Chat | `Idempotency-Key` determinística `pedido_id:canal:email`. A tentativa repetida, mesmo depois de um `504` que gravou, recebe `200` com o registro anterior. |
 | Nuvem | Não tem chave. Antes de cada `POST`, `GET /nuvem/papeis?email=`; só escreve se o papel não está lá. Depois de um `grava_e_falha`, a nova tentativa vê a atribuição e não escreve. |
 
-- 5xx e erro de rede viram `SistemaIndisponivel` (`_chamar`). Só essa exceção é repetida, por `RetryConfig` nos nós de sistema (`no_de_sistema` em [esteira/workflow.py](esteira/workflow.py) e `RETRY_SISTEMAS` em [esteira/api.py](esteira/api.py): 8 tentativas, espera de 0,5 s dobrando até 4 s). Status fora do contrato vira `RespostaInesperada` e não é repetido.
+- 5xx e erro de rede viram `SistemaIndisponivel` (`_chamar`). Só essa exceção é repetida, por `RetryConfig` nos nós de sistema (`_retry_de_sistema` em [esteira/workflow.py](esteira/workflow.py) e `RETRY_SISTEMAS` em [esteira/api.py](esteira/api.py): 8 tentativas, espera de 0,5 s dobrando até 4 s). Status fora do contrato vira `RespostaInesperada` e não é repetido.
 - Repetir o nó inteiro é seguro porque cada operação dele é idempotente. Nada é criado duplicado para limpar depois.
 - Se as tentativas acabarem, o pedido fica `falhou` e a API responde normalmente (`ServicoPedidos._rodar`).
 - Testes: [tests/test_sistemas_idempotentes.py](tests/test_sistemas_idempotentes.py) e `test_falhas_transitorias_concluem_sem_duplicar_nada` em [tests/test_workflow.py](tests/test_workflow.py). Eles rodam contra um dublê dos sistemas ([tests/sistemas_falsos.py](tests/sistemas_falsos.py)) que marca `duplicado` como o sistema real.
 
 ### 4. Os quatro sistemas em paralelo
 
-- O fan-out `(calculo, admissao)` e a junção `(admissao, juntar_admissao, fim)` em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)) disparam os quatro `prov_*` (mais `aprovar_sensiveis`) ao mesmo tempo. O `JoinNode` só libera `concluir` quando todos terminam. O mesmo vale para `rev_*` no desligamento.
+- O fan-out `(calculo, admissao)` e a junção `(admissao, JoinNode(name="juntar_admissao"), fim)` em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)) disparam os quatro `prov_*` (mais `aprovar_sensiveis`) ao mesmo tempo. O `JoinNode` só libera `concluir` quando todos terminam. O mesmo vale para `rev_*` no desligamento.
 - Os sensíveis aprovados (GitHub e nuvem) são concedidos com `asyncio.gather`.
 - No registro dos sistemas, as escritas do passo 2 começam todas no mesmo instante (diferença de ~10 ms) e duram ~800 ms cada.
 - Teste: `test_os_quatro_sistemas_sao_atendidos_em_paralelo` em [tests/test_workflow.py](tests/test_workflow.py) exige que as escritas dos quatro sistemas se sobreponham no tempo.

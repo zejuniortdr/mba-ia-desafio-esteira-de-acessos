@@ -11,7 +11,8 @@ from esteira.plugin import PluginAuditoria
 from esteira.politica import carregar_politica
 from esteira.servico import PedidoNaoEncontrado, PendenciaInexistente, RespostaInvalida, ServicoPedidos
 from esteira.trilha import Trilha
-from esteira.workflow import Dependencias, criar_workflow
+from esteira.nos import Dependencias
+from esteira.workflow import criar_workflow
 from tests.diretorio_falso import DiretorioFalso
 from tests.modelo_falso import ModeloFalso
 from tests.sistemas_falsos import SistemasFalsos
