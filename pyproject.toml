@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "anyio>=4.15.1",
     "pytest",
+    "ruff==0.14.10",
 ]
 
 [project.scripts]
@@ -39,3 +40,5 @@ pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120
+# nimbus/ e testes/ são do repositório base e não podem ser alterados.
+extend-exclude = ["nimbus", "testes"]

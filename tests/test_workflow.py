@@ -237,3 +237,58 @@ async def test_trilha_tem_pedido_estruturado_decisao_e_chamadas_aos_sistemas(tmp
     assert "aprovacao_solicitada" in etapas
     assert {c["sistema"] for c in chamadas} == {"email", "github", "chat", "nuvem"}
     assert all("status" in c and "resultado" in c for c in chamadas)
+
+
+async def test_desligamento_de_quem_nao_esta_no_diretorio_pergunta_e_nao_escreve_nada(tmp_path):
+    # Arrange
+    execucao = Execucao(tmp_path, [extracao("desligamento", "Fulano de Tal")])
+
+    # Act
+    estado = await execucao.abrir("Desligamento do Fulano de Tal.")
+
+    # Assert
+    assert estado["pendencia"]["tipo"] == "dado_faltante"
+    assert "Fulano de Tal" in estado["pendencia"]["mensagem"]
+    assert execucao.falsos.escritas == []
+
+
+async def test_falha_transitoria_depois_da_aprovacao_conclui_sem_pedir_de_novo_nem_duplicar(tmp_path):
+    # Arrange
+    tiago = "tiago.prado@nimbus.dev"
+    execucao = Execucao(
+        tmp_path, [extracao("admissao", "Tiago Prado", "Plataforma", "engenheiro-de-software", "senior")]
+    )
+    pausado = await execucao.abrir("Admissão do Tiago Prado, engenheiro de software sênior no time de Plataforma.")
+    execucao.falsos.falhar("nuvem", "grava_e_falha", 1)
+    execucao.falsos.falhar("github", "indisponivel", 2)
+
+    # Act
+    estado = await execucao.responder(pausado, {"aprovado": True})
+
+    # Assert
+    etapas = [i["etapa"] for i in execucao.trilha.listar(execucao.pedido_id)]
+    assert estado["situacao"] == "concluido"
+    assert execucao.falsos.acessos_de(tiago) == esperado("plataforma", "senior", tiago)
+    assert "duplicado" not in execucao.falsos.efeitos
+    assert etapas.count("aprovacao_solicitada") == 1
+
+
+async def test_os_quatro_sistemas_sao_atendidos_em_paralelo(tmp_path):
+    # Arrange: cada escrita leva 50 ms, como os 800 ms dos sistemas reais
+    falsos = SistemasFalsos(espera_escrita=0.05)
+    execucao = Execucao(
+        tmp_path, [extracao("admissao", "Carla Mendes", "Risco", "engenheiro-de-software", "pleno")], falsos
+    )
+
+    # Act
+    await execucao.abrir("Admissão da Carla Mendes, engenheira de software plena no time de Risco.")
+
+    # Assert
+    intervalos = falsos.intervalos
+    sobrepostos = {
+        frozenset((a[0], b[0]))
+        for i, a in enumerate(intervalos)
+        for b in intervalos[i + 1 :]
+        if a[0] != b[0] and a[1] < b[2] and b[1] < a[2]
+    }
+    assert len({s for par in sobrepostos for s in par}) == 4

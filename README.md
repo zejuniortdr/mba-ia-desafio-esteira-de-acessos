@@ -1,5 +1,13 @@
 # Esteira de acessos da Nimbus
 
+[![testes](https://github.com/zejuniortdr/mba-ia-desafio-esteira-de-acessos/actions/workflows/testes.yml/badge.svg?branch=main)](https://github.com/zejuniortdr/mba-ia-desafio-esteira-de-acessos/actions/workflows/testes.yml)
+![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Google ADK](https://img.shields.io/badge/google--adk-2.15.1-4285F4?logo=google&logoColor=white)
+![Gemini](https://img.shields.io/badge/modelo-gemini--3.5--flash-8E75B2?logo=googlegemini&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+[![uv](https://img.shields.io/badge/uv-gerenciado-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
+
 API que recebe pedidos de admissão e de desligamento escritos pelo RH em texto livre e os transforma nos acessos que a política manda, criados uma vez só, nos quatro sistemas em paralelo, com aprovação do gestor para o que é sensível. Feita com Google ADK 2 (`google-adk==2.15.1`) e Gemini.
 
 O enunciado original do desafio está em [docs/enunciado.md](docs/enunciado.md).
@@ -100,6 +108,7 @@ Nenhum arquivo de `esteira/`, `tests/` ou `scripts/` importa `nimbus/`.
 - O fan-out `(calculo, admissao)` e a junção `(admissao, juntar_admissao, fim)` em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)) disparam os quatro `prov_*` (mais `aprovar_sensiveis`) ao mesmo tempo. O `JoinNode` só libera `concluir` quando todos terminam. O mesmo vale para `rev_*` no desligamento.
 - Os sensíveis aprovados (GitHub e nuvem) são concedidos com `asyncio.gather`.
 - No registro dos sistemas, as escritas do passo 2 começam todas no mesmo instante (diferença de ~10 ms) e duram ~800 ms cada.
+- Teste: `test_os_quatro_sistemas_sao_atendidos_em_paralelo` em [tests/test_workflow.py](tests/test_workflow.py) exige que as escritas dos quatro sistemas se sobreponham no tempo.
 
 ### 5. Desligamento não deixa sobra
 
@@ -155,6 +164,8 @@ uv run nimbus-diretorio    # http://localhost:8765/mcp
 uv run esteira-api         # http://localhost:8000
 ```
 
+Ou com o Makefile: `make instalar`, depois `make sistemas`, `make diretorio` e `make api`, cada um num terminal. `make` sozinho lista os comandos.
+
 Exemplo:
 
 ```
@@ -162,20 +173,36 @@ curl -s -X POST localhost:8000/pedidos -H 'content-type: application/json' \
   -d '{"texto": "Admissão da Carla Mendes, engenheira de software plena no time de Risco, início em 10/03."}'
 ```
 
+### Comandos do Makefile
+
+| Comando | O que faz |
+|---|---|
+| `make instalar` | `uv sync` |
+| `make sistemas` / `make diretorio` / `make api` | Sobem os sistemas simulados, o diretório MCP e a API. |
+| `make testes` | Roda a suíte, sem rede e sem cota do AI Studio. |
+| `make lint` | `ruff check` e `ruff format --check`. |
+| `make formatar` | Formata e aplica as correções automáticas do ruff. |
+| `make verificar` | Lint e testes: o mesmo que o CI roda. |
+| `make reset` | `POST /admin/reset` nos sistemas simulados. |
+| `make limpar` | Apaga as sessões e a trilha locais (`var/esteira.db`, `var/trilha.db`). |
+| `make fluxo-avaliador` | Roteiro dos passos 1 a 11 contra os serviços reais. Gasta cota do modelo. |
+
 ### Testes
 
 ```
-uv run pytest
+make verificar   # ou: uv run pytest
 ```
 
-A suíte em `tests/` roda sem rede e sem cota: usa dublês do modelo, do diretório e dos sistemas.
+A suíte em `tests/` roda sem rede e sem cota: usa dublês do modelo, do diretório e dos sistemas. O dublê dos sistemas também simula a demora de cada escrita, o que permite testar o paralelismo da Garantia 4 sem os serviços reais.
+
+O CI ([.github/workflows/testes.yml](.github/workflows/testes.yml)) roda lint, formatação e testes a cada push na `main` e a cada pull request. Ele não tem chave do AI Studio: `GOOGLE_API_KEY` fica vazia de propósito, então uma chamada real ao modelo falharia em vez de consumir cota.
 
 ### Fluxo do avaliador de ponta a ponta
 
 Com `nimbus-sistemas` e `nimbus-diretorio` no ar e a porta 8000 livre:
 
 ```
-uv run python scripts/fluxo_avaliador.py
+make fluxo-avaliador   # ou: uv run python scripts/fluxo_avaliador.py
 ```
 
 O roteiro sobe a API, executa os passos 1 a 11 do enunciado (inclusive o reinício com Ctrl+C no passo 7) e imprime OK ou FALHOU por verificação. Ele usa algumas dezenas de chamadas ao modelo configurado.
