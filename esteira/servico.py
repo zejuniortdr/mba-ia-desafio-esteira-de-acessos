@@ -111,7 +111,8 @@ def _validar(tipo: str, resposta: dict[str, Any]) -> dict[str, Any]:
 def _situacao(estado: dict[str, Any]) -> str:
     if estado.get("situacao") in ("concluido", "falhou"):
         return estado["situacao"]
-    return "aguardando_resposta" if estado.get("pendencia") else "falhou"
+    # Ainda rodando (por exemplo, numa retentativa longa): o contrato não tem "em andamento" e o pedido não falhou.
+    return "aguardando_resposta"
 
 
 def _pedido(estado: dict[str, Any]) -> dict[str, Any] | None:

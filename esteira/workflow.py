@@ -81,7 +81,7 @@ def criar_workflow(dep: Dependencias, modelo: str | BaseLlm) -> Workflow:
     async def conferir_pedido(ctx: Context) -> AsyncGenerator[Event, None]:
         extraido = PedidoExtraido.model_validate(ctx.state["extraido"])
         dep.trilha.registrar(ctx.session.id, "pedido_extraido", extraido.model_dump())
-        resultado = await conferir(extraido, dep.diretorio)
+        resultado = await conferir(extraido, dep.diretorio, ctx.state["texto_completo"])
         if resultado.pedido is None:
             ctx.state["perguntas"] = resultado.perguntas
             yield Event(route="incompleto")

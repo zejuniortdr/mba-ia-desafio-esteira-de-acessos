@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from esteira.dominio import PedidoEstruturado, PedidoExtraido, gerar_email
+from esteira.dominio import PedidoEstruturado, PedidoExtraido, gerar_email, normalizar
 
 
 class Diretorio(Protocol):
@@ -24,7 +24,10 @@ class Conferencia(BaseModel):
     perguntas: list[str] = []
 
 
-async def conferir(extraido: PedidoExtraido, diretorio: Diretorio) -> Conferencia:
+async def conferir(extraido: PedidoExtraido, diretorio: Diretorio, texto: str | None = None) -> Conferencia:
+    """Confere o extraído. Com `texto`, um time que o RH não escreveu conta como não informado."""
+    if texto is not None and extraido.time_informado and normalizar(extraido.time_informado) not in normalizar(texto):
+        extraido = extraido.model_copy(update={"time_informado": None})
     if extraido.tipo is None:
         return Conferencia(perguntas=["O pedido é de admissão ou de desligamento?"])
     if not extraido.pessoa or len(extraido.pessoa.split()) < 2:

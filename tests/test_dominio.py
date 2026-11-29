@@ -9,8 +9,10 @@ from esteira.dominio import PedidoEstruturado, gerar_email
         ("Carla Mendes", "carla.mendes@nimbus.dev"),
         ("Ana Lúcia da Conceição Gonçalves", "ana.goncalves@nimbus.dev"),
         ("  TIAGO   Prado ", "tiago.prado@nimbus.dev"),
+        ("Ana D'Ávila", "ana.davila@nimbus.dev"),
+        ("Carla Mendes-Rocha.", "carla.mendesrocha@nimbus.dev"),
     ],
-    ids=["primeiro-e-ultimo", "acentos-particulas-e-meio", "espacos-e-maiusculas"],
+    ids=["primeiro-e-ultimo", "acentos-particulas-e-meio", "espacos-e-maiusculas", "apostrofo", "hifen-e-ponto"],
 )
 def test_email_usa_primeiro_nome_e_ultimo_sobrenome_normalizados(nome: str, esperado: str):
     # Arrange: nome vindo do pedido

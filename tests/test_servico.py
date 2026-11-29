@@ -153,3 +153,17 @@ async def test_sistema_fora_do_ar_alem_das_tentativas_marca_o_pedido_como_falhou
     assert objeto["situacao"] == "falhou"
     assert objeto["pendencia"] is None
     assert "pedido_falhou" in [i["etapa"] for i in await servico.trilha(objeto["pedido_id"])]
+
+
+async def test_pedido_ainda_em_andamento_nao_aparece_como_falhou(tmp_path):
+    # Arrange: sessão criada e ainda sem resultado, como durante uma retentativa longa
+    servico = montar_servico(tmp_path, SistemasFalsos(), [])
+    sessao = await servico._sessoes.create_session(
+        app_name="esteira", user_id="rh", state={"texto_pedido": "x", "pendencia": None, "situacao": "em_andamento"}
+    )
+
+    # Act
+    objeto = await servico.consultar(sessao.id)
+
+    # Assert
+    assert objeto["situacao"] != "falhou"
