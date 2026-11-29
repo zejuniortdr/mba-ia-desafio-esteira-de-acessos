@@ -35,3 +35,6 @@ module-name = ["nimbus", "esteira"]
 
 [tool.pytest.ini_options]
 testpaths = ["testes", "tests"]
+
+[tool.ruff]
+line-length = 120
