@@ -16,23 +16,48 @@ O modelo lê o pedido. A política decide o acesso. O código garante que ele ac
 
 ## Arquitetura
 
+Caminho de um pedido, da API até o grafo:
+
+```mermaid
+flowchart LR
+    rh([RH / gestor]) -->|"POST /pedidos<br/>POST /pedidos/{id}/respostas"| api[api.py<br/>FastAPI]
+    api --> servico[ServicoPedidos<br/>servico.py]
+    servico --> runner[Runner ADK<br/>App resumível]
+    runner <--> sessoes[(SqliteSessionService<br/>var/esteira.db)]
+    runner --> grafo[[Workflow<br/>criar_workflow]]
+    grafo -.->|agente| gemini([Gemini])
+    grafo -.->|MCP| diretorio([nimbus-diretorio<br/>:8765/mcp])
+    grafo -.->|HTTP| sistemas([nimbus-sistemas<br/>:8100])
+    grafo -.->|trilha| trilha[(var/trilha.db)]
 ```
-POST /pedidos ─► ServicoPedidos ─► Runner ADK (App resumível, sessões em SQLite)
-                                       │
-START ─► carregar_diretorio ─► interpretar_pedido (LlmAgent) ─► conferir_pedido
-                                     ▲                               │
-                                     └──────── perguntar_rh ◄── "incompleto"
-                                                                     │
-           ┌──────────────────────────────── "admissao" ─────────────┤
-           ▼                                                         │
-   calcular_acessos                                           "desligamento"
-           │                                                         │
-   ┌───────┼────────┬─────────┬──────────────┐          ┌──────┬─────┼────┬──────┐
-prov_email prov_github prov_chat prov_nuvem aprovar_sensiveis   rev_email rev_github rev_chat rev_nuvem
-   └───────┴────────┴─────────┴──────────────┘          └──────┴──────────┴──────┘
-                 juntar_admissao (JoinNode)                 juntar_desligamento (JoinNode)
-                           └──────────────► concluir ◄──────────────┘
+
+O grafo do workflow:
+
+```mermaid
+flowchart TD
+    start((START)) --> carregar[carregar_diretorio]
+    carregar --> interpretar[/interpretar_pedido<br/>LlmAgent/]
+    interpretar --> conferir{conferir_pedido}
+    conferir -->|incompleto| perguntar>perguntar_rh<br/>RequestInput]
+    perguntar -->|resposta do RH| interpretar
+    conferir -->|admissao| calcular[calcular_acessos]
+    conferir -->|desligamento| rev_email & rev_github & rev_chat & rev_nuvem
+
+    calcular --> prov_email & prov_github & prov_chat & prov_nuvem & aprovar>aprovar_sensiveis<br/>RequestInput]
+    prov_email & prov_github & prov_chat & prov_nuvem & aprovar --> juntar_admissao[[juntar_admissao<br/>JoinNode]]
+    rev_email & rev_github & rev_chat & rev_nuvem --> juntar_desligamento[[juntar_desligamento<br/>JoinNode]]
+    juntar_admissao --> concluir((concluir))
+    juntar_desligamento --> concluir
+
+    classDef modelo fill:#efe3ff,stroke:#8e75b2
+    classDef pausa fill:#fff4d6,stroke:#d4a017
+    classDef juncao fill:#e3f2fd,stroke:#4285f4
+    class interpretar modelo
+    class perguntar,aprovar pausa
+    class juntar_admissao,juntar_desligamento juncao
 ```
+
+Lilás é o único nó com modelo, amarelo são os nós que pausam esperando uma pessoa (`RequestInput`) e azul são as junções. Os ramos que saem de `calcular_acessos` e de `conferir_pedido --desligamento` rodam em paralelo.
 
 O grafo é montado em `criar_workflow` ([esteira/workflow.py](esteira/workflow.py)), que só liga os nós e define a retentativa. Os nós de código são métodos de `NosDaEsteira` ([esteira/nos.py](esteira/nos.py)). Cada pedido é uma sessão do ADK, e o `pedido_id` é o id da sessão.
 
