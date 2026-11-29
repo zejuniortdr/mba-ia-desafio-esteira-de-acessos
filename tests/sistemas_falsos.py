@@ -4,14 +4,18 @@ Não importa `nimbus/`: reproduz só o comportamento documentado de cada rota,
 as falhas `indisponivel` e `grava_e_falha` e o efeito de cada escrita.
 """
 
+import asyncio
 import json
+import time
 from urllib.parse import unquote
 
 import httpx
 
 
 class SistemasFalsos:
-    def __init__(self) -> None:
+    def __init__(self, espera_escrita: float = 0.0) -> None:
+        self.espera_escrita = espera_escrita
+        self.intervalos: list[tuple[str, float, float]] = []
         self.contas: set[str] = set()
         self.times: dict[str, set[str]] = {}
         self.canais: dict[str, list[dict]] = {}
@@ -52,7 +56,17 @@ class SistemasFalsos:
         return sum(1 for a in self.papeis if a["email"] == email and a["papel"] == papel)
 
     def transporte(self) -> httpx.MockTransport:
-        return httpx.MockTransport(self._atender)
+        return httpx.MockTransport(self._atender_com_espera)
+
+    async def _atender_com_espera(self, request: httpx.Request) -> httpx.Response:
+        """Como os sistemas reais, cada escrita demora; o intervalo fica registrado por sistema."""
+        if request.method == "GET":
+            return self._atender(request)
+        inicio = time.monotonic()
+        await asyncio.sleep(self.espera_escrita)
+        resposta = self._atender(request)
+        self.intervalos.append((request.url.path.strip("/").split("/")[0], inicio, time.monotonic()))
+        return resposta
 
     # Internos
 
