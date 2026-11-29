@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "anyio>=4.15.1",
     "pytest",
+    "ruff==0.14.10",
 ]
 
 [project.scripts]
@@ -35,3 +36,9 @@ module-name = ["nimbus", "esteira"]
 
 [tool.pytest.ini_options]
 testpaths = ["testes", "tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+# nimbus/ e testes/ são do repositório base e não podem ser alterados.
+extend-exclude = ["nimbus", "testes"]
