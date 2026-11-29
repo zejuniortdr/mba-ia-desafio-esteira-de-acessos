@@ -17,7 +17,8 @@ from esteira.plugin import PluginAuditoria
 from esteira.politica import carregar_politica
 from esteira.servico import PedidoNaoEncontrado, PendenciaInexistente, RespostaInvalida, ServicoPedidos
 from esteira.trilha import Trilha
-from esteira.workflow import Dependencias, criar_workflow
+from esteira.nos import Dependencias
+from esteira.workflow import criar_workflow
 
 HOST = "127.0.0.1"
 PORTA = 8000

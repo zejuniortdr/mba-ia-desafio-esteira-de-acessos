@@ -14,7 +14,8 @@ from google.genai import types
 from esteira.plugin import PluginAuditoria
 from esteira.politica import calcular_plano, carregar_politica
 from esteira.trilha import Trilha
-from esteira.workflow import Dependencias, criar_workflow, mensagem_de_resposta
+from esteira.nos import Dependencias
+from esteira.workflow import criar_workflow, mensagem_de_resposta
 from tests.diretorio_falso import DiretorioFalso
 from tests.modelo_falso import ModeloFalso
 from tests.sistemas_falsos import SistemasFalsos
