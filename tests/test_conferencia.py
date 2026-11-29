@@ -128,3 +128,28 @@ async def test_desligamento_usa_os_dados_do_diretorio():
     assert resultado.perguntas == []
     assert resultado.pedido.email == "priscila.alencar@nimbus.dev"
     assert resultado.pedido.time == "dados"
+
+
+async def test_time_que_nao_aparece_no_texto_do_rh_vira_pergunta():
+    # Arrange: o modelo devolveu um time que o RH não escreveu
+    extraido = admissao(time_informado="Dados")
+
+    # Act
+    resultado = await conferir(
+        extraido, DiretorioFalso(), texto="Admissão do Rodrigo Salles, analista de produto pleno."
+    )
+
+    # Assert
+    assert resultado.pedido is None
+    assert "time" in resultado.perguntas[0].lower()
+
+
+async def test_time_citado_com_acento_ou_caixa_diferente_e_aceito():
+    # Arrange
+    extraido = admissao(time_informado="Dados")
+
+    # Act
+    resultado = await conferir(extraido, DiretorioFalso(), texto="Resposta do RH: é do time de DADOS")
+
+    # Assert
+    assert resultado.pedido is not None
