@@ -2,42 +2,9 @@ import pytest
 
 from esteira.conferencia import conferir
 from esteira.dominio import PedidoExtraido
+from tests.diretorio_falso import DiretorioFalso
 
 pytestmark = pytest.mark.anyio
-
-SOFIA = {"id": "g3", "nome": "Sofia Arantes", "email": "sofia.arantes@nimbus.dev"}
-TIMES = {
-    "plataforma": {"id": "plataforma", "nome": "Plataforma", "gestor": SOFIA},
-    "dados": {"id": "dados", "nome": "Dados", "gestor": {"id": "g4", "nome": "Caio Ferraz", "email": "c@nimbus.dev"}},
-}
-PRISCILA = {
-    "nome": "Priscila Alencar",
-    "email": "priscila.alencar@nimbus.dev",
-    "time": "dados",
-    "cargo": "engenheiro-de-dados",
-    "nivel": "pleno",
-    "situacao": "ativo",
-}
-
-
-class DiretorioFalso:
-    """Mesmas consultas do servidor MCP, sobre dicionários."""
-
-    def __init__(self) -> None:
-        self.consultas: list[str] = []
-
-    async def listar_cargos(self) -> tuple[list[dict], list[str]]:
-        cargos = [{"id": "engenheiro-de-software"}, {"id": "analista-de-produto"}, {"id": "engenheiro-de-dados"}]
-        return cargos, ["junior", "pleno", "senior"]
-
-    async def consultar_time(self, nome_ou_id: str) -> dict | None:
-        self.consultas.append(nome_ou_id)
-        chave = nome_ou_id.strip().lower()
-        return next((t for t in TIMES.values() if chave in (t["id"], t["nome"].lower())), None)
-
-    async def consultar_colaborador(self, nome_ou_email: str) -> dict | None:
-        alvo = nome_ou_email.strip().lower()
-        return PRISCILA if alvo in (PRISCILA["nome"].lower(), PRISCILA["email"]) else None
 
 
 def admissao(**campos: str | None) -> PedidoExtraido:
