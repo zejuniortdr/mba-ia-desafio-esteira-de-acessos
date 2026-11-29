@@ -27,7 +27,7 @@ def conferir(passo: str, condicao: bool, detalhe: Any = "") -> None:
 
 
 def verificar(*args: str) -> bool:
-    return subprocess.run(["uv", "run", "nimbus-verificar", *args], capture_output=True).returncode == 0
+    return subprocess.run(["uv", "run", "nimbus-verificar", *args], check=False, capture_output=True).returncode == 0
 
 
 def estado(email: str) -> dict[str, Any]:
@@ -83,14 +83,28 @@ def passos_1_a_4() -> None:
 
     carla = pedir("Admissão da Carla Mendes, engenheira de software plena no time de Risco, início em 10/03.")
     conferir("2. Carla conclui sem pendência", carla["situacao"] == "concluido" and carla["pendencia"] is None, carla)
-    conferir("2. verificador da Carla", verificar("--pessoa", "carla.mendes@nimbus.dev", "--time", "risco",
-                                                  "--cargo", "engenheiro-de-software", "--nivel", "pleno"))
+    conferir(
+        "2. verificador da Carla",
+        verificar(
+            "--pessoa",
+            "carla.mendes@nimbus.dev",
+            "--time",
+            "risco",
+            "--cargo",
+            "engenheiro-de-software",
+            "--nivel",
+            "pleno",
+        ),
+    )
     conferir("2. sistemas diferentes com intervalos sobrepostos", ha_sobreposicao_entre_sistemas(escritas()))
 
     rodrigo = pedir("Admissão do Rodrigo Salles como analista de produto pleno, começa semana que vem.")
     pendencia = rodrigo["pendencia"] or {}
-    conferir("3. Rodrigo aguarda dado faltante", rodrigo["situacao"] == "aguardando_resposta"
-             and pendencia.get("tipo") == "dado_faltante", rodrigo)
+    conferir(
+        "3. Rodrigo aguarda dado faltante",
+        rodrigo["situacao"] == "aguardando_resposta" and pendencia.get("tipo") == "dado_faltante",
+        rodrigo,
+    )
     conferir("3. Rodrigo sem nenhum acesso", sem_acesso(estado("rodrigo.salles@nimbus.dev")))
 
     juridico = responder(rodrigo, {"texto": "É do time Jurídico"}).json()
@@ -98,8 +112,19 @@ def passos_1_a_4() -> None:
     conferir("4. nada criado para o Rodrigo", sem_acesso(estado("rodrigo.salles@nimbus.dev")))
     dados = responder(juridico, {"texto": "É do time de Dados"}).json()
     conferir("4. Rodrigo conclui", dados["situacao"] == "concluido", dados)
-    conferir("4. verificador do Rodrigo", verificar("--pessoa", "rodrigo.salles@nimbus.dev", "--time", "dados",
-                                                    "--cargo", "analista-de-produto", "--nivel", "pleno"))
+    conferir(
+        "4. verificador do Rodrigo",
+        verificar(
+            "--pessoa",
+            "rodrigo.salles@nimbus.dev",
+            "--time",
+            "dados",
+            "--cargo",
+            "analista-de-produto",
+            "--nivel",
+            "pleno",
+        ),
+    )
 
 
 def passos_5_e_6() -> None:
@@ -109,16 +134,35 @@ def passos_5_e_6() -> None:
     conferir("5. pendência identifica Sofia Arantes", "Sofia Arantes" in str(pendencia))
     consolidado = estado("beatriz.nunes@nimbus.dev")
     papeis = {p["papel"] for p in consolidado["papeis_nuvem"]}
-    conferir("5. não sensíveis já existem", consolidado["email"] and "plataforma" in consolidado["times_github"]
-             and {"leitura-basica", "infra-leitura", "deploy-homolog"} <= papeis, consolidado)
-    conferir("5. sensíveis ainda não", "infraestrutura" not in consolidado["times_github"]
-             and "deploy-producao" not in papeis, consolidado)
+    conferir(
+        "5. não sensíveis já existem",
+        consolidado["email"]
+        and "plataforma" in consolidado["times_github"]
+        and {"leitura-basica", "infra-leitura", "deploy-homolog"} <= papeis,
+        consolidado,
+    )
+    conferir(
+        "5. sensíveis ainda não",
+        "infraestrutura" not in consolidado["times_github"] and "deploy-producao" not in papeis,
+        consolidado,
+    )
 
     recusa = responder(beatriz, {"aprovado": False}).json()
     conferir("6. recusa conclui", recusa["situacao"] == "concluido", recusa)
-    conferir("6. verificador da Beatriz --sem-sensiveis", verificar(
-        "--pessoa", "beatriz.nunes@nimbus.dev", "--time", "plataforma", "--cargo", "engenheiro-de-software",
-        "--nivel", "senior", "--sem-sensiveis"))
+    conferir(
+        "6. verificador da Beatriz --sem-sensiveis",
+        verificar(
+            "--pessoa",
+            "beatriz.nunes@nimbus.dev",
+            "--time",
+            "plataforma",
+            "--cargo",
+            "engenheiro-de-software",
+            "--nivel",
+            "senior",
+            "--sem-sensiveis",
+        ),
+    )
 
 
 def passo_7(api: subprocess.Popen) -> tuple[subprocess.Popen, str]:
@@ -130,8 +174,16 @@ def passo_7(api: subprocess.Popen) -> tuple[subprocess.Popen, str]:
     conferir("7. pendência sobrevive ao reinício", depois["pendencia"] == tiago["pendencia"], depois)
     aprovado = responder(tiago, {"aprovado": True}).json()
     conferir("7. aprovação conclui", aprovado["situacao"] == "concluido", aprovado)
-    argumentos = ("--pessoa", "tiago.prado@nimbus.dev", "--time", "plataforma",
-                  "--cargo", "engenheiro-de-software", "--nivel", "senior")
+    argumentos = (
+        "--pessoa",
+        "tiago.prado@nimbus.dev",
+        "--time",
+        "plataforma",
+        "--cargo",
+        "engenheiro-de-software",
+        "--nivel",
+        "senior",
+    )
     conferir("7. verificador do Tiago", verificar(*argumentos))
     antes = estado("tiago.prado@nimbus.dev")
     repetida = responder(tiago, {"aprovado": True})
@@ -141,16 +193,32 @@ def passo_7(api: subprocess.Popen) -> tuple[subprocess.Popen, str]:
 
 
 def passos_8_a_10() -> None:
-    httpx.post(f"{SISTEMAS}/admin/falhas", json={"chat": {"modo": "indisponivel", "vezes": 3},
-                                                  "nuvem": {"modo": "grava_e_falha", "vezes": 1}})
+    httpx.post(
+        f"{SISTEMAS}/admin/falhas",
+        json={"chat": {"modo": "indisponivel", "vezes": 3}, "nuvem": {"modo": "grava_e_falha", "vezes": 1}},
+    )
     renata = pedir("Admissão da Renata Duarte, analista de produto júnior no time de Pagamentos.")
     conferir("8. Renata conclui", renata["situacao"] == "concluido", renata)
-    conferir("8. verificador da Renata", verificar("--pessoa", "renata.duarte@nimbus.dev", "--time", "pagamentos",
-                                                   "--cargo", "analista-de-produto", "--nivel", "junior"))
+    conferir(
+        "8. verificador da Renata",
+        verificar(
+            "--pessoa",
+            "renata.duarte@nimbus.dev",
+            "--time",
+            "pagamentos",
+            "--cargo",
+            "analista-de-produto",
+            "--nivel",
+            "junior",
+        ),
+    )
     consolidado = estado("renata.duarte@nimbus.dev")
-    conferir("8. um registro por canal e uma atribuição por papel",
-             all(c["registros"] == 1 for c in consolidado["canais"])
-             and all(p["atribuicoes"] == 1 for p in consolidado["papeis_nuvem"]), consolidado)
+    conferir(
+        "8. um registro por canal e uma atribuição por papel",
+        all(c["registros"] == 1 for c in consolidado["canais"])
+        and all(p["atribuicoes"] == 1 for p in consolidado["papeis_nuvem"]),
+        consolidado,
+    )
     conferir("8. nenhum efeito duplicado", all(c["efeito"] != "duplicado" for c in escritas()))
 
     httpx.post(f"{SISTEMAS}/admin/falhas", json={"chat": {"modo": "nenhum"}, "nuvem": {"modo": "nenhum"}})
@@ -163,8 +231,9 @@ def passos_8_a_10() -> None:
     httpx.post(f"{SISTEMAS}/admin/falhas", json={"email": {"modo": "indisponivel", "vezes": 2}})
     priscila = pedir("Desligamento da Priscila Alencar.")
     conferir("10. desligamento da Priscila conclui", priscila["situacao"] == "concluido", priscila)
-    conferir("10. verificador da Priscila --desligado",
-             verificar("--pessoa", "priscila.alencar@nimbus.dev", "--desligado"))
+    conferir(
+        "10. verificador da Priscila --desligado", verificar("--pessoa", "priscila.alencar@nimbus.dev", "--desligado")
+    )
 
 
 def passo_11(pedido_tiago: str) -> None:
@@ -186,7 +255,9 @@ def main() -> None:
         api, pedido_tiago = passo_7(api)
         passos_8_a_10()
         passo_11(pedido_tiago)
-        conferir("final: nenhum efeito duplicado em todo o registro", all(c["efeito"] != "duplicado" for c in escritas()))
+        conferir(
+            "final: nenhum efeito duplicado em todo o registro", all(c["efeito"] != "duplicado" for c in escritas())
+        )
     finally:
         parar_api(api)
     print(f"\n{'TUDO OK' if not falhas else f'{len(falhas)} FALHA(S)'}")
